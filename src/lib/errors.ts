@@ -20,10 +20,11 @@ export function formatDbError(error: DbError | null | undefined, fallback: strin
   }
 
   if (code === '42501' || /row-level security|permission denied/i.test(message)) {
-    return 'Daybook cannot access this data. In the Supabase SQL editor, run migrations 001–004 followed by 006_portfolio_demo.sql, and make sure 006 completes successfully. Do not run 005_lock_to_login.sql. If this persists, check that the site’s VITE_SUPABASE_URL points to the same project.';
+    return 'Daybook cannot access this data. In the Supabase SQL editor, run migrations 001–004 followed by 006_portfolio_demo.sql, 007_nested_topics.sql, and 008_topic_entry_links.sql. Do not run 005_lock_to_login.sql. If this persists, check that the site’s VITE_SUPABASE_URL points to the same project.';
   }
 
   if (code === '23505' || /duplicate key/i.test(message)) {
+    if (/topic_entry_links/i.test(message)) return 'These notes are already linked.';
     return 'A record for that date or period already exists.';
   }
 
@@ -55,8 +56,20 @@ export function formatDbError(error: DbError | null | undefined, fallback: strin
     return 'That record was not found, or it is not available to this account.';
   }
 
-  if (/topic must belong/i.test(message)) {
+  if (/topic must belong|parent topic must belong/i.test(message)) {
     return 'Choose a topic from your own workspace.';
+  }
+
+  if (/source entry must belong|target entry must belong/i.test(message)) {
+    return 'Choose notes from your own workspace.';
+  }
+
+  if (/topic_entry_links/i.test(message) && /could not find the table|schema cache|does not exist/i.test(message)) {
+    return 'Note links are not set up yet. In the Supabase SQL editor, run supabase/migrations/008_topic_entry_links.sql, then reload.';
+  }
+
+  if (/parent_topic_id/i.test(message) && /schema cache|does not exist/i.test(message)) {
+    return 'Nested topics are not set up yet. In the Supabase SQL editor, run supabase/migrations/007_nested_topics.sql, then reload.';
   }
 
   if (/topic/i.test(message) && /could not find the table|schema cache|does not exist/i.test(message)) {

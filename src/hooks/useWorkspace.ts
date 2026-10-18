@@ -7,7 +7,7 @@ import { canMarkTopPriority, nextStatus } from '../lib/tasks';
 import { canTransitionTaskStatus, ensurePriority, validateGoalInput, validateNoteInput, validateTaskInput } from '../lib/validation';
 import { removeById, replaceById } from '../lib/utils';
 import { normalizeTags } from '../lib/notes';
-import { entryText, validateEntry } from '../lib/topics';
+import { entryPreview, entryText, topicDescendantIds, validateEntry } from '../lib/topics';
 import type {
   DailyLog,
   EntryInput,
@@ -30,6 +30,8 @@ import type {
   TaskStatus,
   Topic,
   TopicEntry,
+  TopicEntryLink,
+  TopicEntryLinkInput,
   TopicInput,
   TopicPatch,
 } from '../lib/types';
@@ -64,6 +66,7 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
   const [reviews, setReviews] = useState<ReviewEntry[]>(seed?.data.reviews ?? []);
   const [topics, setTopics] = useState<Topic[]>(seed?.data.topics ?? []);
   const [entries, setEntries] = useState<TopicEntry[]>(seed?.data.entries ?? []);
+  const [entryLinks, setEntryLinks] = useState<TopicEntryLink[]>(seed?.data.entryLinks ?? []);
   const [loading, setLoading] = useState(!seed && Boolean(userId));
   const [loadError, setLoadError] = useState<string | null>(null);
   const [canCache, setCanCache] = useState(Boolean(seed));
@@ -74,10 +77,12 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
   const goalsRef = useRef(goals);
   const topicsRef = useRef(topics);
   const entriesRef = useRef(entries);
+  const entryLinksRef = useRef(entryLinks);
   tasksRef.current = tasks;
   goalsRef.current = goals;
   topicsRef.current = topics;
   entriesRef.current = entries;
+  entryLinksRef.current = entryLinks;
 
   const applyData = useCallback((data: db.WorkspaceData) => {
     setProfile(data.profile);
@@ -89,6 +94,7 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
     setReviews(data.reviews);
     setTopics(data.topics);
     setEntries(data.entries);
+    setEntryLinks(data.entryLinks ?? []);
     setCanCache(true);
   }, []);
 
@@ -123,8 +129,8 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
   }, [refresh, userId]);
 
   const snapshot = useCallback((): db.WorkspaceData => ({
-    profile, tasks, goals, notes, inbox, logs, reviews, topics, entries,
-  }), [entries, goals, inbox, logs, notes, profile, reviews, tasks, topics]);
+    profile, tasks, goals, notes, inbox, logs, reviews, topics, entries, entryLinks,
+  }), [entries, entryLinks, goals, inbox, logs, notes, profile, reviews, tasks, topics]);
 
   const resumeCache = useCallback(() => {
     cacheSuspended.current = false;
@@ -308,6 +314,9 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
   const createTopic = useCallback(async (input: TopicInput) => {
     resumeCache();
     if (!userId) throw new Error('Sign in before saving.');
+    if (input.parent_topic_id && !topicsRef.current.some((topic) => topic.id === input.parent_topic_id)) {
+      throw new Error('Choose a parent page from your own workspace.');
+    }
     const saved = await db.createTopic(userId, input);
     // Callers may add an entry to the new topic before the next render.
     topicsRef.current = [saved, ...topicsRef.current];
@@ -317,16 +326,40 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
 
   const updateTopic = useCallback(async (id: string, patch: TopicPatch) => {
     resumeCache();
+    const current = topicsRef.current.find((topic) => topic.id === id);
+    if (!current) throw new Error('That topic was not found in your workspace.');
+    if (patch.parent_topic_id !== undefined && patch.parent_topic_id !== null) {
+      if (!topicsRef.current.some((topic) => topic.id === patch.parent_topic_id)) {
+        throw new Error('Choose a parent page from your own workspace.');
+      }
+      if (patch.parent_topic_id === id || topicDescendantIds(topicsRef.current, id).has(patch.parent_topic_id)) {
+        throw new Error('A page cannot be moved inside itself or one of its own subpages.');
+      }
+    }
     const saved = await db.updateTopic(id, patch);
+    topicsRef.current = topicsRef.current.map((topic) => topic.id === id ? saved : topic);
     setTopics((current) => replaceById(current, saved));
     return saved;
   }, [resumeCache]);
 
   const deleteTopic = useCallback(async (id: string) => {
     resumeCache();
+    if (topicsRef.current.some((topic) => topic.parent_topic_id === id)) {
+      throw new Error('Move or delete this page’s subpages before deleting it.');
+    }
+    const deletedEntryIds = new Set(entriesRef.current.filter((entry) => entry.topic_id === id).map((entry) => entry.id));
+    const previews = new Map(entriesRef.current.filter((entry) => deletedEntryIds.has(entry.id)).map((entry) => [entry.id, entryPreview(entry)]));
     await db.deleteTopic(id);
+    topicsRef.current = removeById(topicsRef.current, id);
     setTopics((current) => removeById(current, id));
     setEntries((current) => current.filter((entry) => entry.topic_id !== id));
+    const remainingLinks = entryLinksRef.current
+      .filter((link) => !deletedEntryIds.has(link.source_entry_id))
+      .map((link) => link.target_entry_id && deletedEntryIds.has(link.target_entry_id)
+        ? { ...link, target_entry_id: null, target_preview: previews.get(link.target_entry_id) ?? 'Deleted note' }
+        : link);
+    entryLinksRef.current = remainingLinks;
+    setEntryLinks(remainingLinks);
   }, [resumeCache]);
 
   const createEntry = useCallback(async (input: EntryInput) => {
@@ -363,11 +396,60 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
   const deleteEntry = useCallback(async (id: string) => {
     resumeCache();
     const previous = entriesRef.current;
+    const target = previous.find((entry) => entry.id === id);
+    if (!target) throw new Error('That note was not found.');
+    const preview = entryPreview(target);
+    const previousLinks = entryLinksRef.current;
+    const nextLinks = previousLinks
+      .filter((link) => link.source_entry_id !== id)
+      .map((link) => link.target_entry_id === id
+        ? { ...link, target_entry_id: null, target_preview: preview }
+        : link);
     setEntries((current) => removeById(current, id));
+    entryLinksRef.current = nextLinks;
+    setEntryLinks(nextLinks);
     try {
       await db.deleteEntry(id);
     } catch (error) {
       setEntries(previous);
+      setEntryLinks(previousLinks);
+      throw error;
+    }
+  }, [resumeCache]);
+
+  const createEntryLink = useCallback(async (sourceEntryId: string, targetEntryId: string) => {
+    resumeCache();
+    if (!userId) throw new Error('Sign in before saving.');
+    const entries = entriesRef.current;
+    const source = entries.find((entry) => entry.id === sourceEntryId);
+    const target = entries.find((entry) => entry.id === targetEntryId);
+    if (!source || !target) throw new Error('Choose notes from your own workspace.');
+    if (sourceEntryId === targetEntryId) throw new Error('A note cannot link to itself.');
+    if (entryLinksRef.current.some((link) => link.source_entry_id === sourceEntryId && link.target_entry_id === targetEntryId)) {
+      throw new Error('These notes are already linked.');
+    }
+    const input: TopicEntryLinkInput = {
+      source_entry_id: sourceEntryId,
+      target_entry_id: targetEntryId,
+      target_preview: entryPreview(target),
+    };
+    const saved = await db.createEntryLink(userId, input);
+    entryLinksRef.current = [...entryLinksRef.current, saved];
+    setEntryLinks(entryLinksRef.current);
+    return saved;
+  }, [resumeCache, userId]);
+
+  const deleteEntryLink = useCallback(async (id: string) => {
+    resumeCache();
+    const previous = entryLinksRef.current;
+    const next = previous.filter((link) => link.id !== id);
+    entryLinksRef.current = next;
+    setEntryLinks(next);
+    try {
+      await db.deleteEntryLink(id);
+    } catch (error) {
+      entryLinksRef.current = previous;
+      setEntryLinks(previous);
       throw error;
     }
   }, [resumeCache]);
@@ -464,6 +546,7 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
     reviews,
     topics,
     entries,
+    entryLinks,
     loading,
     loadError,
     refresh,
@@ -490,6 +573,8 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
     createEntry,
     updateEntry,
     deleteEntry,
+    createEntryLink,
+    deleteEntryLink,
     moveEntry,
     convertEntryToTask,
     saveDailyLog,

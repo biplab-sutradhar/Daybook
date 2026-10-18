@@ -1,5 +1,5 @@
 import { formatDate } from './date';
-import { entryPreview } from './topics';
+import { entryPreview, topicLabel } from './topics';
 import type { DailyLog, InboxItem, Note, Task, Topic, TopicEntry } from './types';
 
 export interface ActivityItem {
@@ -17,7 +17,8 @@ export function buildActivity(input: {
   topics?: Topic[];
   entries?: TopicEntry[];
 }): ActivityItem[] {
-  const topicTitles = new Map((input.topics ?? []).map((topic) => [topic.id, topic.title]));
+  const topics = input.topics ?? [];
+  const topicTitles = new Map(topics.map((topic) => [topic.id, topicLabel(topics, topic.id)]));
   const copiedNotes = new Map((input.topics ?? []).filter((topic) => topic.source_note_id).map((topic) => [topic.source_note_id, topic.updated_at]));
   const visibleNotes = input.notes.filter((note) => {
     const copiedAt = copiedNotes.get(note.id);

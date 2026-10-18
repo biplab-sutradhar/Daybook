@@ -13,6 +13,7 @@ const empty: WorkspaceData = {
   reviews: [],
   topics: [],
   entries: [],
+  entryLinks: [],
 };
 
 class MemoryStorage implements Storage {

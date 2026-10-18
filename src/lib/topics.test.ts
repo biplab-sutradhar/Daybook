@@ -10,6 +10,9 @@ import {
   recentTopics,
   sortTopics,
   summarizeTopics,
+  topicDescendantIds,
+  topicLabel,
+  topicPath,
   UNSORTED_ID,
   validateEntry,
 } from './topics';
@@ -23,6 +26,7 @@ function topic(overrides: Partial<Topic>): Topic {
   return {
     id: 'topic',
     user_id: 'user',
+    parent_topic_id: null,
     title: 'Topic',
     left_off: '',
     status: 'active',
@@ -75,6 +79,32 @@ describe('topic ordering', () => {
 
   it('puts pinned topics first, then the most recent', () => {
     expect(sortTopics(topics).map((item) => item.id)).toEqual(['pinned', 'done', 'new', 'old']);
+  });
+
+  describe('nested topics', () => {
+    const topics = [
+      topic({ id: 'root', title: 'Work' }),
+      topic({ id: 'child', title: 'Projects', parent_topic_id: 'root' }),
+      topic({ id: 'grandchild', title: 'Daybook', parent_topic_id: 'child' }),
+    ];
+
+    it('builds the ancestor path and readable label', () => {
+      expect(topicPath(topics, 'grandchild').map((item) => item.id)).toEqual(['root', 'child', 'grandchild']);
+      expect(topicLabel(topics, 'grandchild')).toBe('Work / Projects / Daybook');
+    });
+
+    it('finds descendants without including the topic itself', () => {
+      expect([...topicDescendantIds(topics, 'root')].sort()).toEqual(['child', 'grandchild']);
+      expect(topicDescendantIds(topics, 'grandchild').size).toBe(0);
+    });
+
+    it('stops if cached data contains a parent cycle', () => {
+      const cyclic = [
+        topic({ id: 'a', title: 'A', parent_topic_id: 'b' }),
+        topic({ id: 'b', title: 'B', parent_topic_id: 'a' }),
+      ];
+      expect(topicPath(cyclic, 'a')).toHaveLength(2);
+    });
   });
 
   it('suggests recent topics that are not done', () => {

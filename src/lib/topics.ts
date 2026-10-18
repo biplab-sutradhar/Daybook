@@ -66,6 +66,7 @@ export function topicUpdatePayload(patch: TopicPatch) {
   const now = new Date().toISOString();
   const payload: Record<string, unknown> = {};
   if (patch.title !== undefined) payload.title = validateTopicTitle(patch.title);
+  if (patch.parent_topic_id !== undefined) payload.parent_topic_id = patch.parent_topic_id;
   if (patch.left_off !== undefined) {
     payload.left_off = patch.left_off;
     payload.last_activity_at = now;
@@ -102,6 +103,43 @@ export function isStale(topic: Pick<Topic, 'status' | 'last_activity_at'>, now: 
 
 export function sortTopics(topics: Topic[]) {
   return [...topics].sort((left, right) => Number(right.is_pinned) - Number(left.is_pinned) || byNewest(left.last_activity_at, right.last_activity_at));
+}
+
+export function topicPath(topics: Topic[], topicId: string): Topic[] {
+  const byId = new Map(topics.map((topic) => [topic.id, topic]));
+  const path: Topic[] = [];
+  const seen = new Set<string>();
+  let current = byId.get(topicId);
+
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    path.unshift(current);
+    current = current.parent_topic_id ? byId.get(current.parent_topic_id) : undefined;
+  }
+
+  return path;
+}
+
+export function topicLabel(topics: Topic[], topicId: string) {
+  return topicPath(topics, topicId).map((topic) => topic.title).join(' / ');
+}
+
+export function topicDescendantIds(topics: Topic[], topicId: string) {
+  const descendants = new Set<string>();
+  const pending = [topicId];
+
+  while (pending.length) {
+    const parentId = pending.pop();
+    if (!parentId) continue;
+    for (const topic of topics) {
+      if (topic.parent_topic_id === parentId && !descendants.has(topic.id)) {
+        descendants.add(topic.id);
+        pending.push(topic.id);
+      }
+    }
+  }
+
+  return descendants;
 }
 
 export function recentTopics(topics: Topic[], limit = 5) {
@@ -160,7 +198,7 @@ export function buildActivityTimeline(
   data: { topics: Topic[]; entries: TopicEntry[]; tasks: Task[]; logs: DailyLog[] },
   options: { sinceDay?: string | null; topicFilter?: string | null } = {},
 ): ActivityDay[] {
-  const titles = new Map(data.topics.map((topic) => [topic.id, topic.title]));
+  const titles = new Map(data.topics.map((topic) => [topic.id, topicLabel(data.topics, topic.id)]));
   const filter = options.topicFilter ?? null;
   const matchesTopic = (topicId: string | null) => {
     if (filter === null) return true;
@@ -192,7 +230,7 @@ export function buildActivityTimeline(
       at: topic.created_at,
       title: topic.title,
       topicId: topic.id,
-      topicTitle: topic.title,
+      topicTitle: topicLabel(data.topics, topic.id),
     });
   }
 

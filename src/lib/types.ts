@@ -94,6 +94,7 @@ export interface ChecklistItem {
 export interface Topic {
   id: string;
   user_id: string;
+  parent_topic_id: string | null;
   title: string;
   left_off: string;
   status: TopicStatus;
@@ -102,6 +103,15 @@ export interface Topic {
   source_note_id: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface TopicEntryLink {
+  id: string;
+  user_id: string;
+  source_entry_id: string;
+  target_entry_id: string | null;
+  target_preview: string;
+  created_at: string;
 }
 
 export interface TopicEntry {
@@ -117,15 +127,23 @@ export interface TopicEntry {
 
 export interface TopicInput {
   title: string;
+  parent_topic_id?: string | null;
   left_off?: string;
   status?: TopicStatus;
 }
 
 export interface TopicPatch {
   title?: string;
+  parent_topic_id?: string | null;
   left_off?: string;
   status?: TopicStatus;
   is_pinned?: boolean;
+}
+
+export interface TopicEntryLinkInput {
+  source_entry_id: string;
+  target_entry_id: string;
+  target_preview: string;
 }
 
 export interface EntryInput {

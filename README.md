@@ -1,13 +1,13 @@
 # Daybook
 
-Daybook is my personal productivity workspace. I built it around the tools I use to plan work, keep notes, reflect on my days, and stay on top of ongoing goals. I use it in my day-to-day life, and I’m sharing the source publicly.
+Daybook is my personal productivity workspace that I use every day to plan work, keep notes, reflect, and track ongoing goals. This repository is public source code that others can use to run their own copy.
 
 This repository is the app’s source code; it is not an invitation to use my personal Supabase project. To run your own copy, create and configure your own Supabase project and keep its credentials private.
 
 ## What it does
 
 - **To-dos:** Capture and organize tasks, set priorities and due dates, and keep track of what needs attention.
-- **Notes and topics:** Group notes into topics, keep a timeline of entries, pin important topics, and use text or checklist entries.
+- **Notes and topics:** Group notes into nested pages, link related entries, keep a timeline, pin important topics, and use text or checklist entries.
 - **Daily log:** Write an entry for each day, browse entries in a calendar, search past writing, and use optional prompts.
 - **Inbox:** Capture things to sort out later.
 - **Goals:** Track personal goals alongside everyday work.
@@ -49,6 +49,7 @@ This repository is the app’s source code; it is not an invitation to use my pe
    ```
 
    Find these values in your Supabase project’s API settings. Use the publishable/anon key in the browser app; **never** put a service-role key or database password in frontend environment variables.
+   You can copy `.env.example` as a starting point.
 
 3. In the Supabase SQL Editor, run these migrations in order:
 
@@ -57,8 +58,12 @@ This repository is the app’s source code; it is not an invitation to use my pe
    - `supabase/migrations/003_single_user.sql`
    - `supabase/migrations/004_topics.sql`
    - `supabase/migrations/006_portfolio_demo.sql`
+   - `supabase/migrations/007_nested_topics.sql`
+   - `supabase/migrations/008_topic_entry_links.sql`
 
    Do not run `005_lock_to_login.sql` for this setup. It is an alternative single-owner policy that requires replacing a user-ID placeholder. Migration `006_portfolio_demo.sql` configures the account-based signup flow used by the app. Do not use both profiles interchangeably.
+
+   Migrations 007 and 008 add nested topic pages and links between notes. Apply them after migration 006.
 
 4. In Supabase Authentication settings, allow email signups, enable email confirmation, and add the value of `VITE_SITE_URL` to the allowed redirect URLs. Users will receive an email confirmation link that returns them to your public site.
 

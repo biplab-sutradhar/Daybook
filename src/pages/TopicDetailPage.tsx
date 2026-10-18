@@ -1,6 +1,6 @@
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, ClipboardList, FolderInput, History, ListChecks, Pencil, Pin, PinOff, SendHorizontal, Trash2, Type } from 'lucide-react';
+import { ArrowLeft, Check, ClipboardList, FolderInput, History, Link2, ListChecks, Pencil, Pin, PinOff, SendHorizontal, Trash2, Type, Unlink } from 'lucide-react';
 
 import { formatDayLabel, formatTime, timestampToLocalDateKey } from '../lib/date';
 import {
@@ -13,13 +13,15 @@ import {
   makeId,
   RESUME_AFTER_DAYS,
   recentTopics,
+  topicLabel,
+  topicPath,
   UNSORTED_ID,
 } from '../lib/topics';
-import type { ChecklistItem, EntryKind, Topic, TopicEntry, TopicStatus } from '../lib/types';
+import type { ChecklistItem, EntryKind, Topic, TopicEntry, TopicEntryLink, TopicStatus } from '../lib/types';
 import { cn } from '../lib/utils';
 import { useQueuedAutosave } from '../hooks/useQueuedAutosave';
 import type { WorkspaceController } from '../hooks/useWorkspace';
-import { Button, EmptyState, IconButton, SaveState, TextArea } from '../components/ui';
+import { Button, EmptyState, IconButton, QuickAdd, SaveState, TextArea } from '../components/ui';
 
 const PAGE_SIZE = 30;
 const NEW_TOPIC = '__new_topic__';
@@ -31,12 +33,14 @@ export function TopicDetailPage({
   notify,
   reportError,
   onBack,
+  onOpenTopic,
 }: {
   workspace: WorkspaceController;
   topicId: string;
   notify: (message: string) => void;
   reportError: (message: string) => void;
   onBack: () => void;
+  onOpenTopic: (topicId: string) => void;
 }) {
   const isUnsorted = topicId === UNSORTED_ID;
   const topic = isUnsorted ? null : workspace.topics.find((item) => item.id === topicId) ?? null;
@@ -47,6 +51,8 @@ export function TopicDetailPage({
   const hiddenCount = Math.max(0, entries.length - visibleCount);
   const groups = groupEntriesByDay(entries.slice(hiddenCount));
   const moveTargets = recentTopics(workspace.topics, 50).filter((item) => item.id !== dbTopicId);
+  const childTopics = topic ? workspace.topics.filter((item) => item.parent_topic_id === topic.id) : [];
+  const topicAncestry = topic ? topicPath(workspace.topics, topic.id).slice(0, -1) : [];
 
   const fail = (fallback: string) => (error: unknown) => reportError(error instanceof Error ? error.message : fallback);
 
@@ -82,7 +88,17 @@ export function TopicDetailPage({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto w-full max-w-4xl space-y-4">
+      {topicAncestry.length > 0 && (
+        <nav aria-label="Page breadcrumbs" className="flex flex-wrap items-center gap-1 text-sm text-stone-500">
+          {topicAncestry.map((ancestor, index) => (
+            <span key={ancestor.id} className="flex min-w-0 items-center gap-1">
+              {index > 0 && <span aria-hidden>/</span>}
+              <button type="button" className="truncate underline-offset-2 hover:text-stone-900 hover:underline dark:hover:text-white" onClick={() => onOpenTopic(ancestor.id)}>{ancestor.title}</button>
+            </span>
+          ))}
+        </nav>
+      )}
       <TopicHeader
         topic={topic}
         entryCount={entries.length}
@@ -92,6 +108,10 @@ export function TopicDetailPage({
         onPin={() => topic && void workspace.updateTopic(topicId, { is_pinned: !topic.is_pinned }).catch(fail('Could not update the topic.'))}
         onDelete={() => {
           if (!topic) return;
+          if (childTopics.length > 0) {
+            reportError('Move or delete this page’s subpages before deleting it.');
+            return;
+          }
           const message = entries.length
             ? `Delete “${topic.title}” and its ${entries.length} ${entries.length === 1 ? 'note' : 'notes'}? This cannot be undone.`
             : `Delete “${topic.title}”?`;
@@ -99,6 +119,35 @@ export function TopicDetailPage({
           void workspace.deleteTopic(topicId).then(() => { notify('Topic deleted.'); onBack(); }).catch(fail('Could not delete the topic.'));
         }}
       />
+
+      {topic && (
+        <section className="surface space-y-3 p-3 sm:p-4" aria-label="Subpages">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-semibold">Subpages <span className="text-sm font-normal text-stone-500">({childTopics.length})</span></h3>
+          </div>
+          {childTopics.length > 0 && (
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {childTopics.map((child) => (
+                <li key={child.id}>
+                  <button type="button" onClick={() => onOpenTopic(child.id)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-stone-200 px-3 py-2 text-left text-sm font-medium hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800">
+                    <span className="min-w-0 break-words">{child.title}</span>
+                    <span className="shrink-0 text-xs text-stone-500">{workspace.entries.filter((entry) => entry.topic_id === child.id).length} notes</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <QuickAdd
+            label="Create a subpage"
+            placeholder="Create a page under this topic…"
+            buttonLabel="Create page"
+            onAdd={async (title) => {
+              const created = await workspace.createTopic({ title, parent_topic_id: topic.id });
+              notify(`Created page “${created.title}”.`);
+            }}
+          />
+        </section>
+      )}
 
       {topic && <ResumeBanner topic={topic} latest={latestEntry(workspace.entries, topic.id)} />}
 
@@ -135,8 +184,15 @@ export function TopicDetailPage({
                       entry={entry}
                       isUnsorted={isUnsorted}
                       moveTargets={moveTargets}
+                      entryLinks={workspace.entryLinks.filter((link) => link.source_entry_id === entry.id)}
+                      allEntries={workspace.entries}
+                      topics={workspace.topics}
                       onUpdate={(patch) => workspace.updateEntry(entry.id, patch).then(() => undefined)}
                       onMove={(target) => void moveEntry(entry, target)}
+                      onCreateLink={(targetId) => workspace.createEntryLink(entry.id, targetId).then(() => undefined)}
+                      onDeleteLink={(linkId) => workspace.deleteEntryLink(linkId)}
+                      onOpenTopic={onOpenTopic}
+                      onError={reportError}
                       onMakeTask={() => void workspace.convertEntryToTask(entry).then(() => notify('To-do created. The note stays here.')).catch(fail('Could not create the to-do.'))}
                       onDelete={() => {
                         if (!window.confirm('Delete this note?')) return;
@@ -308,22 +364,39 @@ function EntryCard({
   entry,
   isUnsorted,
   moveTargets,
+  entryLinks,
+  allEntries,
+  topics,
   onUpdate,
   onMove,
+  onCreateLink,
+  onDeleteLink,
+  onOpenTopic,
+  onError,
   onMakeTask,
   onDelete,
 }: {
   entry: TopicEntry;
   isUnsorted: boolean;
   moveTargets: Topic[];
+  entryLinks: TopicEntryLink[];
+  allEntries: TopicEntry[];
+  topics: Topic[];
   onUpdate: (patch: { content?: string; items?: ChecklistItem[] }) => Promise<void>;
   onMove: (target: string) => void;
+  onCreateLink: (targetEntryId: string) => Promise<void>;
+  onDeleteLink: (linkId: string) => Promise<void>;
+  onOpenTopic: (topicId: string) => void;
+  onError: (message: string) => void;
   onMakeTask: () => void;
   onDelete: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [linking, setLinking] = useState(false);
   const doneCount = entry.items.filter((item) => item.done).length;
+  const linkedTargetIds = new Set(entryLinks.map((link) => link.target_entry_id).filter((id): id is string => id !== null));
+  const linkTargets = allEntries.filter((item) => item.id !== entry.id && !linkedTargetIds.has(item.id));
 
   function toggleItem(itemId: string) {
     const items = entry.items.map((item) => (item.id === itemId ? { ...item, done: !item.done } : item));
@@ -342,11 +415,19 @@ function EntryCard({
       }}
     >
       <option value="">{isUnsorted ? 'Move to a topic…' : 'Move to…'}</option>
-      {moveTargets.map((topic) => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
+      {moveTargets.map((topic) => <option key={topic.id} value={topic.id}>{topicLabel(topics, topic.id)}</option>)}
       {!isUnsorted && <option value={UNSORTED_ID}>Unsorted</option>}
       <option value={NEW_TOPIC}>+ New topic…</option>
     </select>
   );
+
+  function addLink(targetEntryId: string) {
+    if (!targetEntryId) return;
+    setLinking(false);
+    void onCreateLink(targetEntryId).catch((error: unknown) => {
+      onError(error instanceof Error ? error.message : 'Could not link the notes.');
+    });
+  }
 
   return (
     <article className="group rounded-2xl border border-stone-200 bg-white px-3 py-2.5 sm:px-4 dark:border-stone-800 dark:bg-stone-900">
@@ -354,6 +435,29 @@ function EntryCard({
         <EntryEditor entry={entry} onCancel={() => setEditing(false)} onSave={async (patch) => { await onUpdate(patch); setEditing(false); }} />
       ) : (
         <>
+          {entryLinks.length > 0 && (
+            <ul className="mb-2 space-y-1" aria-label="Linked notes">
+              {entryLinks.map((link) => {
+                const target = link.target_entry_id ? allEntries.find((item) => item.id === link.target_entry_id) : undefined;
+                return (
+                  <li key={link.id} className="flex min-w-0 items-center gap-1.5 text-sm">
+                    {target ? (
+                      <button type="button" className="min-w-0 truncate text-sky-700 hover:underline dark:text-sky-300" onClick={() => onOpenTopic(target.topic_id ?? UNSORTED_ID)}>
+                        <Link2 size={13} className="mr-1 inline" />{entryPreview(target)} <span className="text-xs text-stone-500">· {target.topic_id ? topicLabel(topics, target.topic_id) : 'Unsorted'}</span>
+                      </button>
+                    ) : (
+                      <span className="min-w-0 truncate text-stone-500"><Link2 size={13} className="mr-1 inline" />{link.target_preview} <span className="text-xs">(deleted note)</span></span>
+                    )}
+                    <IconButton label="Unlink note" title="Unlink" onClick={() => void onDeleteLink(link.id).catch((error: unknown) => {
+                      onError(error instanceof Error ? error.message : 'Could not unlink the notes.');
+                    })} className="h-8 w-8 shrink-0">
+                      <Unlink size={14} />
+                    </IconButton>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {entry.content.trim() && (
             <p className={cn('text-[15px] leading-6 break-words whitespace-pre-wrap', entry.kind === 'checklist' && 'font-medium')}>{entry.content}</p>
           )}
@@ -378,6 +482,22 @@ function EntryCard({
             </span>
             <div className="-mr-2 flex flex-wrap items-center gap-0.5">
               {(isUnsorted || moving) && moveSelect}
+              {linking ? (
+                <select
+                  className="field min-h-9 w-auto max-w-full py-1 text-sm"
+                  value=""
+                  aria-label="Link to another note"
+                  onChange={(event) => addLink(event.target.value)}
+                  onBlur={() => setLinking(false)}
+                >
+                  <option value="">Choose note to link…</option>
+                  {linkTargets.map((target) => <option key={target.id} value={target.id}>{target.topic_id ? topicLabel(topics, target.topic_id) : 'Unsorted'} — {entryPreview(target, 90)}</option>)}
+                </select>
+              ) : (
+                <IconButton label="Link another note" title="Link note" onClick={() => setLinking(true)} className="h-9 w-9" disabled={linkTargets.length === 0}>
+                  <Link2 size={16} />
+                </IconButton>
+              )}
               {!isUnsorted && !moving && (
                 <IconButton label="Move to another topic" title="Move" onClick={() => setMoving(true)} className="h-9 w-9">
                   <FolderInput size={16} />

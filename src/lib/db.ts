@@ -25,6 +25,8 @@ import type {
   TaskInput,
   TaskPatch,
   Topic,
+  TopicEntryLink,
+  TopicEntryLinkInput,
   TopicEntry,
   TopicInput,
   TopicPatch,
@@ -72,6 +74,7 @@ export interface WorkspaceData {
   reviews: ReviewEntry[];
   topics: Topic[];
   entries: TopicEntry[];
+  entryLinks: TopicEntryLink[];
 }
 
 function normalizeEntry(entry: TopicEntry): TopicEntry {
@@ -80,7 +83,7 @@ function normalizeEntry(entry: TopicEntry): TopicEntry {
 
 export async function fetchWorkspace(): Promise<WorkspaceData> {
   const supabase = requireSupabaseClient();
-  const [tasks, goals, notes, inbox, logs, reviews, topics, entries, profile] = await Promise.all([
+  const [tasks, goals, notes, inbox, logs, reviews, topics, entries, entryLinks, profile] = await Promise.all([
     supabase.from('tasks').select('*').order('created_at', { ascending: false }),
     supabase.from('goals').select('*').order('created_at', { ascending: false }),
     supabase.from('notes').select('*').order('updated_at', { ascending: false }),
@@ -89,6 +92,7 @@ export async function fetchWorkspace(): Promise<WorkspaceData> {
     supabase.from('review_entries').select('*').order('period_start', { ascending: false }),
     supabase.from('topics').select('*').order('last_activity_at', { ascending: false }),
     supabase.from('topic_entries').select('*').order('created_at', { ascending: true }),
+    supabase.from('topic_entry_links').select('*').order('created_at', { ascending: true }),
     supabase.from('profiles').select('*').maybeSingle(),
   ]);
 
@@ -103,6 +107,7 @@ export async function fetchWorkspace(): Promise<WorkspaceData> {
     reviews: assertList(reviews, 'Could not load reviews.'),
     topics: assertList<Topic>(topics, 'Could not load topics.'),
     entries: assertList<TopicEntry>(entries, 'Could not load topic entries.').map(normalizeEntry),
+    entryLinks: assertList<TopicEntryLink>(entryLinks, 'Could not load linked notes.'),
     profile: profile.data as Profile | null,
   };
 }
@@ -112,6 +117,7 @@ export async function createTopic(userId: string, input: TopicInput) {
   const result = await supabase.from('topics').insert({
     user_id: userId,
     title: validateTopicTitle(input.title),
+    parent_topic_id: input.parent_topic_id ?? null,
     left_off: input.left_off ?? '',
     status: input.status ?? 'active',
   }).select('*').single();
@@ -151,6 +157,19 @@ export async function updateEntry(id: string, patch: EntryPatch) {
 
 export async function deleteEntry(id: string) {
   await assertDeleted('topic_entries', id, 'Could not delete the note.');
+}
+
+export async function createEntryLink(userId: string, input: TopicEntryLinkInput) {
+  const supabase = requireSupabaseClient();
+  const result = await supabase.from('topic_entry_links').insert({
+    user_id: userId,
+    ...input,
+  }).select('*').single();
+  return assertData(result, 'Could not link the notes.') as TopicEntryLink;
+}
+
+export async function deleteEntryLink(id: string) {
+  await assertDeleted('topic_entry_links', id, 'Could not unlink the notes.');
 }
 
 export async function ensureProfile(userId: string, displayName: string, email: string | undefined) {

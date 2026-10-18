@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { exportFilename, topicsToMarkdown } from './exportData';
+import { buildExport, exportFilename, topicsToMarkdown } from './exportData';
 import type { Topic, TopicEntry } from './types';
 
 function topic(overrides: Partial<Topic>): Topic {
   return {
     id: 'topic',
     user_id: 'user',
+    parent_topic_id: null,
     title: 'Topic',
     left_off: '',
     status: 'active',
@@ -61,8 +62,24 @@ describe('topicsToMarkdown', () => {
     expect(markdown).toContain('Random thought');
   });
 
+  it('exports nested topics with their full page path', () => {
+    const markdown = topicsToMarkdown([
+      topic({ id: 'root', title: 'Work' }),
+      topic({ id: 'child', title: 'Daybook', parent_topic_id: 'root' }),
+    ], []);
+    expect(markdown).toContain('## Work / Daybook');
+  });
+
   it('notes topics that have no entries yet', () => {
     expect(topicsToMarkdown([topic({ title: 'Empty' })], [])).toContain('_No notes yet._');
+  });
+});
+
+describe('buildExport', () => {
+  it('uses version 2 for exports including linked-note data', () => {
+    expect(buildExport({
+      profile: null, tasks: [], goals: [], notes: [], inbox: [], logs: [], reviews: [], topics: [], entries: [], entryLinks: [],
+    }).format_version).toBe(2);
   });
 });
 

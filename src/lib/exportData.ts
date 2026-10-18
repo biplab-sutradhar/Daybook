@@ -1,16 +1,16 @@
 import { formatTime, timestampToLocalDateKey, toLocalDateKey } from './date';
 import type { WorkspaceData } from './db';
-import { entriesForTopic, groupEntriesByDay, sortTopics } from './topics';
+import { entriesForTopic, groupEntriesByDay, sortTopics, topicLabel } from './topics';
 import type { DailyLog, Note, Topic, TopicEntry } from './types';
 
 export interface WorkspaceExport extends WorkspaceData {
-  format_version: 1;
+  format_version: 2;
   exported_at: string;
 }
 
 export function buildExport(data: WorkspaceData): WorkspaceExport {
   return {
-    format_version: 1,
+    format_version: 2,
     exported_at: new Date().toISOString(),
     ...data,
   };
@@ -54,7 +54,7 @@ export function topicsToMarkdown(topics: Topic[], entries: TopicEntry[]) {
   const sections = sortTopics(topics).map((topic) => {
     const meta = [`Status: ${topic.status}`, topic.is_pinned ? 'Pinned' : '', `Started: ${timestampToLocalDateKey(topic.created_at)}`].filter(Boolean).join(' · ');
     const leftOff = topic.left_off.trim() ? `\n\n**Where I left off:** ${topic.left_off.trim()}` : '';
-    return `## ${topic.title}\n\n${meta}${leftOff}\n\n${timelineToMarkdown(entriesForTopic(entries, topic.id))}`;
+    return `## ${topicLabel(topics, topic.id) || topic.title}\n\n${meta}${leftOff}\n\n${timelineToMarkdown(entriesForTopic(entries, topic.id))}`;
   });
   if (unsorted.length) sections.push(`## Unsorted\n\n${timelineToMarkdown(unsorted)}`);
 

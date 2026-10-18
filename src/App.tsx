@@ -273,7 +273,7 @@ function WorkspaceApp({ session, onSignOut }: { session: Session; onSignOut: () 
         <>
           {view === 'tasks' && <TasksPage workspace={workspace} notify={notify} reportError={reportError} />}
           {view === 'notes' && <TopicsPage workspace={workspace} notify={notify} onOpenTopic={openTopic} />}
-          {view === 'topic' && topicId && <TopicDetailPage key={topicId} workspace={workspace} topicId={topicId} notify={notify} reportError={reportError} onBack={() => setView('notes')} />}
+          {view === 'topic' && topicId && <TopicDetailPage key={topicId} workspace={workspace} topicId={topicId} notify={notify} reportError={reportError} onBack={() => setView('notes')} onOpenTopic={openTopic} />}
           {view === 'activity' && (
             <ActivityPage
               workspace={workspace}

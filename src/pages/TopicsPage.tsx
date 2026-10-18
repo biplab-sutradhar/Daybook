@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronRight, Clock, Inbox, Pin, Search } from 'lucide-react';
 
 import { formatDayLabel, timestampToLocalDateKey } from '../lib/date';
-import { daysSince, entryPreview, entryText, isStale, latestEntry, sortTopics, UNSORTED_ID } from '../lib/topics';
+import { daysSince, entryPreview, entryText, isStale, latestEntry, sortTopics, topicLabel, UNSORTED_ID } from '../lib/topics';
 import type { TopicStatus } from '../lib/types';
 import { cn, formatRelativeTime } from '../lib/utils';
 import type { WorkspaceController } from '../hooks/useWorkspace';
@@ -28,6 +28,13 @@ export function TopicsPage({
     return counts;
   }, [workspace.entries]);
   const unsortedCount = entryCounts.get(null) ?? 0;
+  const pageCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const topic of workspace.topics) {
+      if (topic.parent_topic_id) counts.set(topic.parent_topic_id, (counts.get(topic.parent_topic_id) ?? 0) + 1);
+    }
+    return counts;
+  }, [workspace.topics]);
 
   const entryMatches = useMemo(() => {
     if (!needle) return [];
@@ -41,7 +48,7 @@ export function TopicsPage({
     const matchedTopicIds = new Set(entryMatches.map((entry) => entry.topic_id));
     return sortTopics(workspace.topics.filter((topic) => {
       if (needle) {
-        return `${topic.title}\n${topic.left_off}`.toLowerCase().includes(needle) || matchedTopicIds.has(topic.id);
+        return `${topicLabel(workspace.topics, topic.id)}\n${topic.left_off}`.toLowerCase().includes(needle) || matchedTopicIds.has(topic.id);
       }
       return filter === 'all' || topic.status === filter;
     }));
@@ -57,7 +64,7 @@ export function TopicsPage({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto w-full max-w-5xl space-y-4">
       <PageHeader
         eyebrow="Notes"
         title="Topics"
@@ -112,7 +119,7 @@ export function TopicsPage({
                   onClick={() => onOpenTopic(entry.topic_id ?? UNSORTED_ID)}
                 >
                   <span className="flex flex-wrap items-center gap-2 text-xs text-stone-500">
-                    <span className="badge bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-200">{entry.topic_id ? titles.get(entry.topic_id) ?? 'Topic' : 'Unsorted'}</span>
+                    <span className="badge max-w-full truncate bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-200">{entry.topic_id ? topicLabel(workspace.topics, entry.topic_id) || titles.get(entry.topic_id) || 'Topic' : 'Unsorted'}</span>
                     {formatDayLabel(timestampToLocalDateKey(entry.created_at))}
                   </span>
                   <span className="mt-1 line-clamp-2 block text-sm">{entryPreview(entry, 200)}</span>
@@ -148,7 +155,15 @@ export function TopicsPage({
                   <span className="min-w-0 flex-1 font-semibold break-words">{topic.title}</span>
                   {topic.is_pinned && <Pin size={14} className="mt-1 shrink-0 fill-current text-stone-500" aria-label="Pinned" />}
                 </span>
+                {topic.parent_topic_id && (
+                  <span className="mt-1 block max-w-full truncate text-xs text-stone-500">{topicLabel(workspace.topics, topic.id)}</span>
+                )}
                 <span className="mt-1.5 flex flex-wrap gap-1.5">
+                  {(pageCounts.get(topic.id) ?? 0) > 0 && (
+                    <span className="badge bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200">
+                      {pageCounts.get(topic.id)} {pageCounts.get(topic.id) === 1 ? 'page' : 'pages'}
+                    </span>
+                  )}
                   {topic.status !== 'active' && (
                     <span className="badge bg-stone-100 text-stone-600 capitalize dark:bg-stone-800 dark:text-stone-300">{topic.status}</span>
                   )}

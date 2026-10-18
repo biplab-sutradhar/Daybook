@@ -4,6 +4,7 @@ import { CircleCheck, FolderPlus, ListChecks, NotebookPen, StickyNote } from 'lu
 
 import { formatDayLabel, formatTime, shiftDateKey, toLocalDateKey } from '../lib/date';
 import { buildActivityTimeline, summarizeTopics, UNSORTED_ID, type ActivityEvent } from '../lib/topics';
+import { topicLabel } from '../lib/topics';
 import { cn } from '../lib/utils';
 import type { WorkspaceController } from '../hooks/useWorkspace';
 import { EmptyState, FilterChips, PageHeader, Select } from '../components/ui';
@@ -82,7 +83,7 @@ export function ActivityPage({
         <Select aria-label="Filter by topic" className="sm:w-64" value={topicFilter} onChange={(event) => setTopicFilter(event.target.value)}>
           <option value={ALL_TOPICS}>All activity</option>
           <option value={UNSORTED_ID}>Unsorted notes</option>
-          {sortedTopics.map((topic) => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
+          {sortedTopics.map((topic) => <option key={topic.id} value={topic.id}>{topicLabel(workspace.topics, topic.id)}</option>)}
         </Select>
       </div>
 
@@ -110,7 +111,7 @@ export function ActivityPage({
       {topicFilter !== ALL_TOPICS && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-stone-500">Showing only</span>
-          <span className="font-medium">{topicFilter === UNSORTED_ID ? 'Unsorted notes' : workspace.topics.find((topic) => topic.id === topicFilter)?.title ?? 'this topic'}</span>
+          <span className="font-medium">{topicFilter === UNSORTED_ID ? 'Unsorted notes' : workspace.topics.find((topic) => topic.id === topicFilter) ? topicLabel(workspace.topics, topicFilter) : 'this topic'}</span>
           <button type="button" className="rounded-lg px-2 py-1 font-medium text-stone-600 underline hover:text-stone-900 dark:text-stone-300 dark:hover:text-white" onClick={() => setTopicFilter(ALL_TOPICS)}>Show everything</button>
           <button type="button" className="rounded-lg px-2 py-1 font-medium text-stone-600 underline hover:text-stone-900 dark:text-stone-300 dark:hover:text-white" onClick={() => onOpenTopic(topicFilter)}>Open topic</button>
         </div>

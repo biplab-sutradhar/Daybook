@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { ClipboardList, Inbox, ListChecks, Plus, StickyNote, Type, X } from 'lucide-react';
 
-import { checklistFromText, recentTopics } from '../lib/topics';
+import { checklistFromText, recentTopics, topicLabel } from '../lib/topics';
 import type { ChecklistItem, EntryKind, InboxItemType, Topic } from '../lib/types';
 import { cn, modKeyLabel } from '../lib/utils';
 import { Button, IconButton, TextArea } from './ui';
@@ -205,7 +205,7 @@ export function QuickCaptureDialog({
             <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Topic">
               {chipTopics.map((topic) => (
                 <button key={topic.id} type="button" className={cn('chip max-w-56', topicChoice === topic.id && 'chip-active')} aria-pressed={topicChoice === topic.id} onClick={() => setTopicChoice(topic.id)}>
-                  <span className="truncate">{topic.title}</span>
+                  <span className="truncate">{topicLabel(topics, topic.id)}</span>
                 </button>
               ))}
               <button type="button" className={cn('chip', topicChoice === NEW_TOPIC && 'chip-active')} aria-pressed={topicChoice === NEW_TOPIC} onClick={() => setTopicChoice(NEW_TOPIC)}>
