@@ -177,6 +177,19 @@ export function Shell({
               <Settings2 size={18} />
               {!collapsed && 'Settings'}
             </button>
+            {!collapsed && (
+              <p className="px-3 text-xs text-stone-500">
+                Built by Biplab Sutradhar ·{' '}
+                <a
+                  href="https://biplab-portfolio.vercel.app/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium underline underline-offset-2 hover:text-stone-900 dark:hover:text-stone-200"
+                >
+                  Biplab&apos;s Portfolio
+                </a>
+              </p>
+            )}
           </div>
         </aside>
 
