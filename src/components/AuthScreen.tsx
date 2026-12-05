@@ -85,7 +85,7 @@ export function LoginScreen({
   }
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f5f3ef] px-4 py-8 dark:bg-stone-950 sm:px-6 sm:py-12">
+    <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#f5f3ef] px-4 py-8 dark:bg-stone-950 sm:px-6 sm:py-12">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -left-36 -top-40 h-[28rem] w-[28rem] rounded-full bg-amber-200/45 blur-3xl dark:bg-amber-900/10" />
         <div className="absolute -bottom-52 -right-36 h-[32rem] w-[32rem] rounded-full bg-teal-200/40 blur-3xl dark:bg-teal-900/10" />
@@ -256,21 +256,21 @@ export function LoginScreen({
                   </button>
                   <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">Guest changes stay in this browser.</p>
                 </div>
-                <p className="mt-6 text-center text-xs text-stone-500 dark:text-stone-400">
-                  Built by{' '}
-                  <a
-                    href="https://biplab-portfolio.vercel.app/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-medium underline underline-offset-2 hover:text-stone-900 dark:hover:text-stone-200"
-                  >
-                    Biplab
-                  </a>
-                </p>
             </>
           </div>
         </section>
       </div>
+      <p className="relative mt-5 text-center text-xs text-stone-500 dark:text-stone-400">
+        Built by{' '}
+        <a
+          href="https://biplab-portfolio.vercel.app/"
+          target="_blank"
+          rel="noreferrer"
+          className="font-medium underline underline-offset-2 hover:text-stone-900 dark:hover:text-stone-200"
+        >
+          Biplab
+        </a>
+      </p>
     </main>
   );
 }

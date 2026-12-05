@@ -132,13 +132,13 @@ export function PublicFeaturesPage({
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 py-6 text-sm text-stone-500 dark:border-stone-800 dark:text-stone-400">
           <p>Try it first, create an account only when you want cloud storage.</p>
-          <p>
+          <Button variant="ghost" onClick={onBack}>{backLabel}</Button>
+          <p className="w-full border-t border-stone-200 pt-4 text-center text-xs dark:border-stone-800">
             Built by{' '}
             <a href="https://biplab-portfolio.vercel.app/" target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2 hover:text-stone-900 dark:hover:text-stone-200">
               Biplab
             </a>
           </p>
-          <Button variant="ghost" onClick={onBack}>{backLabel}</Button>
         </footer>
       </div>
     </main>

@@ -166,7 +166,7 @@ export function Shell({
             {secondaryNav.map((item) => renderSidebarItem(item, false))}
           </nav>
 
-          <div className="mt-auto space-y-2 pt-4">
+          <div className="mt-auto pt-4">
             <button
               type="button"
               title="Settings"
@@ -178,7 +178,7 @@ export function Shell({
               {!collapsed && 'Settings'}
             </button>
             {!collapsed && (
-              <p className="px-3 text-xs text-stone-500">
+              <p className="mt-4 border-t border-stone-200 px-3 pt-3 text-xs text-stone-500 dark:border-stone-800">
                 Built by{' '}
                 <a
                   href="https://biplab-portfolio.vercel.app/"
