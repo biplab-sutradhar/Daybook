@@ -187,6 +187,14 @@ export function Shell({
                   className="font-medium underline underline-offset-2 hover:text-stone-900 dark:hover:text-stone-200"
                 >
                   Biplab&apos;s Portfolio
+                </a>{' · '}
+                <a
+                  href="https://github.com/biplab-sutradhar"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium underline underline-offset-2 hover:text-stone-900 dark:hover:text-stone-200"
+                >
+                  GitHub
                 </a>
               </p>
             )}
