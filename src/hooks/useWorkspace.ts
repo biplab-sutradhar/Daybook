@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import * as db from '../lib/db';
 import { expiresAtFrom } from '../lib/demo';
-import { clearUserCache, purgeExpiredCaches, readCache, writeCache } from '../lib/localCache';
+import { clearLocalWorkspace, clearUserCache, purgeExpiredCaches, readCache, readLocalWorkspace, writeCache, writeLocalWorkspace } from '../lib/localCache';
 import { canMarkTopPriority, nextStatus } from '../lib/tasks';
 import { canTransitionTaskStatus, ensurePriority, validateGoalInput, validateNoteInput, validateTaskInput } from '../lib/validation';
 import { removeById, replaceById } from '../lib/utils';
 import { normalizeTags } from '../lib/notes';
-import { entryPreview, entryText, topicDescendantIds, validateEntry } from '../lib/topics';
+import { cleanItems, entryPreview, entryText, makeId, topicDescendantIds, topicUpdatePayload, validateEntry, validateTopicTitle } from '../lib/topics';
 import type {
   DailyLog,
   EntryInput,
@@ -38,6 +38,13 @@ import type {
 
 export type WorkspaceController = ReturnType<typeof useWorkspace>;
 
+const LOCAL_USER_ID = 'local-guest';
+
+function localRecord<T extends object>(values: T): T & { id: string; user_id: string; created_at: string; updated_at: string } {
+  const now = new Date().toISOString();
+  return { ...values, id: makeId(), user_id: LOCAL_USER_ID, created_at: now, updated_at: now };
+}
+
 function upsertLog(logs: DailyLog[], saved: DailyLog) {
   return [saved, ...logs.filter((log) => log.entry_date !== saved.entry_date)].sort((left, right) => right.entry_date.localeCompare(left.entry_date));
 }
@@ -56,7 +63,11 @@ function readInitialCache(userId: string | null) {
 }
 
 export function useWorkspace(userId: string | null, email: string | undefined, workspaceName: string, signedUpAt?: string) {
-  const [seed] = useState(() => readInitialCache(userId));
+  const [seed] = useState(() => {
+    if (userId) return readInitialCache(userId);
+    const data = readLocalWorkspace();
+    return data ? { data } : null;
+  });
   const [profile, setProfile] = useState<Profile | null>(seed?.data.profile ?? null);
   const [tasks, setTasks] = useState<Task[]>(seed?.data.tasks ?? []);
   const [goals, setGoals] = useState<Goal[]>(seed?.data.goals ?? []);
@@ -69,7 +80,7 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
   const [entryLinks, setEntryLinks] = useState<TopicEntryLink[]>(seed?.data.entryLinks ?? []);
   const [loading, setLoading] = useState(!seed && Boolean(userId));
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [canCache, setCanCache] = useState(Boolean(seed));
+  const [canCache, setCanCache] = useState(Boolean(seed) || !userId);
   const signedUpFallback = useRef(signedUpAt ?? new Date().toISOString());
   const expiresAt = expiresAtFrom(signedUpAt ?? signedUpFallback.current);
   const cacheSuspended = useRef(false);
@@ -99,7 +110,11 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
   }, []);
 
   const refresh = useCallback(async () => {
-    if (!userId) return;
+    if (!userId) {
+      const data = readLocalWorkspace();
+      if (data) applyData(data);
+      return;
+    }
     setLoadError(null);
     const data = await db.fetchWorkspace();
     const nextProfile = await db.ensureProfile(userId, workspaceName, email);
@@ -137,25 +152,46 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
   }, []);
 
   useEffect(() => {
-    if (!userId || !canCache || cacheSuspended.current) return;
-    writeCache(userId, snapshot(), expiresAt);
+    if (!canCache || cacheSuspended.current) return;
+    const data = snapshot();
+    if (userId) writeCache(userId, data, expiresAt);
+    else writeLocalWorkspace(data);
   }, [canCache, expiresAt, snapshot, userId]);
 
   const clearDeviceCache = useCallback(() => {
-    if (!userId) return;
     cacheSuspended.current = true;
-    clearUserCache(userId);
+    if (userId) {
+      clearUserCache(userId);
+      return;
+    }
+
+    clearLocalWorkspace();
+    setProfile(null);
+    setTasks([]);
+    setGoals([]);
+    setNotes([]);
+    setInbox([]);
+    setLogs([]);
+    setReviews([]);
+    setTopics([]);
+    setEntries([]);
+    setEntryLinks([]);
+    tasksRef.current = [];
+    goalsRef.current = [];
+    topicsRef.current = [];
+    entriesRef.current = [];
+    entryLinksRef.current = [];
   }, [userId]);
 
   function assertGoal(goalId: string | null) {
-    if (!goalId || !userId) return;
-    const goal = goalsRef.current.find((item) => item.id === goalId && item.user_id === userId);
+    if (!goalId) return;
+    const ownerId = userId ?? LOCAL_USER_ID;
+    const goal = goalsRef.current.find((item) => item.id === goalId && item.user_id === ownerId);
     if (!goal) throw new Error('Choose a goal from your own workspace.');
   }
 
   const createTask = useCallback(async (input: TaskInput) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
     const validation = validateTaskInput({ ...input, priority: ensurePriority(input.priority) });
     if (!validation.valid) throw new Error(validation.errors.join(' '));
     assertGoal(input.goal_id);
@@ -163,16 +199,37 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
       throw new Error('You can keep only three top priorities. Clear one before adding another.');
     }
 
-    const saved = await db.createTask(userId, { ...input, priority: ensurePriority(input.priority) });
+    const normalizedInput = { ...input, priority: ensurePriority(input.priority) };
+    const saved = userId
+      ? await db.createTask(userId, normalizedInput)
+      : localRecord({
+        title: normalizedInput.title.trim(),
+        description: normalizedInput.description.trim() || null,
+        status: normalizedInput.status,
+        priority: normalizedInput.priority,
+        due_date: normalizedInput.due_date || null,
+        goal_id: normalizedInput.goal_id,
+        is_top_priority: normalizedInput.is_top_priority,
+        completed_at: normalizedInput.status === 'completed' ? new Date().toISOString() : null,
+      });
     setTasks((current) => [saved, ...current]);
     return saved;
   }, [resumeCache, userId]);
 
   const updateTask = useCallback(async (id: string, patch: TaskPatch) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
     const currentTask = tasksRef.current.find((task) => task.id === id);
-    if (!currentTask || currentTask.user_id !== userId) throw new Error('That task was not found in your workspace.');
+    if (!currentTask || currentTask.user_id !== (userId ?? LOCAL_USER_ID)) throw new Error('That task was not found in your workspace.');
+    const validation = validateTaskInput({
+      title: patch.title ?? currentTask.title,
+      description: patch.description ?? currentTask.description ?? '',
+      status: patch.status ?? currentTask.status,
+      priority: patch.priority ?? currentTask.priority,
+      due_date: patch.due_date ?? currentTask.due_date ?? '',
+      goal_id: patch.goal_id ?? currentTask.goal_id,
+      is_top_priority: patch.is_top_priority ?? currentTask.is_top_priority,
+    });
+    if (!validation.valid) throw new Error(validation.errors.join(' '));
     if (patch.goal_id !== undefined) assertGoal(patch.goal_id);
     if (patch.status && !canTransitionTaskStatus(currentTask.status, patch.status)) {
       throw new Error('That status change is not allowed.');
@@ -181,7 +238,9 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
       throw new Error('You can keep only three top priorities. Clear one before adding another.');
     }
 
-    const saved = await db.updateTask(id, patch);
+    const saved = userId
+      ? await db.updateTask(id, patch)
+      : { ...currentTask, ...patch, updated_at: new Date().toISOString() };
     setTasks((current) => replaceById(current, saved));
     return saved;
   }, [resumeCache, userId]);
@@ -197,94 +256,134 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
     setTasks((current) => replaceById(current, { ...task, status: next, completed_at: completedAt }));
 
     try {
-      const saved = await db.updateTask(task.id, { status: next, completed_at: completedAt });
+      const saved = userId
+        ? await db.updateTask(task.id, { status: next, completed_at: completedAt })
+        : { ...task, status: next, completed_at: completedAt, updated_at: new Date().toISOString() };
       setTasks((current) => replaceById(current, saved));
     } catch (error) {
       setTasks((current) => replaceById(current, previous));
       throw error;
     }
-  }, [resumeCache]);
+  }, [resumeCache, userId]);
 
   const deleteTask = useCallback(async (id: string) => {
     resumeCache();
     const previous = tasksRef.current;
     setTasks((current) => removeById(current, id));
     try {
-      await db.deleteTask(id);
+      if (userId) await db.deleteTask(id);
     } catch (error) {
       setTasks(previous);
       throw error;
     }
-  }, [resumeCache]);
+  }, [resumeCache, userId]);
 
   const createGoal = useCallback(async (input: GoalInput) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
     const validation = validateGoalInput(input);
     if (!validation.valid) throw new Error(validation.errors.join(' '));
-    const saved = await db.createGoal(userId, input);
+    const saved = userId
+      ? await db.createGoal(userId, input)
+      : localRecord({
+        title: input.title.trim(),
+        description: input.description.trim() || null,
+        target_date: input.target_date || null,
+        status: input.status,
+      });
     setGoals((current) => [saved, ...current]);
     return saved;
   }, [resumeCache, userId]);
 
   const updateGoal = useCallback(async (id: string, patch: GoalPatch) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
-    const saved = await db.updateGoal(id, patch);
+    const currentGoal = goalsRef.current.find((goal) => goal.id === id);
+    if (!currentGoal || currentGoal.user_id !== (userId ?? LOCAL_USER_ID)) throw new Error('That goal was not found in your workspace.');
+    const saved = userId
+      ? await db.updateGoal(id, patch)
+      : { ...currentGoal, ...patch, updated_at: new Date().toISOString() };
     setGoals((current) => replaceById(current, saved));
     return saved;
   }, [resumeCache, userId]);
 
   const deleteGoal = useCallback(async (id: string) => {
     resumeCache();
-    await db.deleteGoal(id);
+    if (userId) await db.deleteGoal(id);
     setGoals((current) => removeById(current, id));
     setTasks((current) => current.map((task) => (task.goal_id === id ? { ...task, goal_id: null } : task)));
-  }, [resumeCache]);
+  }, [resumeCache, userId]);
 
   const createNote = useCallback(async (input: NoteInput) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
     const validation = validateNoteInput(input);
     if (!validation.valid) throw new Error(validation.errors.join(' '));
-    const saved = await db.createNote(userId, { ...input, tags: normalizeTags(input.tags), title: input.title.trim() });
+    const normalizedInput = { ...input, tags: normalizeTags(input.tags), title: input.title.trim() };
+    const saved = userId
+      ? await db.createNote(userId, normalizedInput)
+      : localRecord({
+        title: normalizedInput.title,
+        content: normalizedInput.content,
+        tags: normalizedInput.tags,
+        is_favorite: normalizedInput.is_favorite,
+      });
     setNotes((current) => [saved, ...current]);
     return saved;
   }, [resumeCache, userId]);
 
   const updateNote = useCallback(async (id: string, patch: NotePatch) => {
     resumeCache();
-    const saved = await db.updateNote(id, patch);
+    const currentNote = notes.find((note) => note.id === id);
+    if (!currentNote) throw new Error('That note was not found in your workspace.');
+    const saved = userId
+      ? await db.updateNote(id, patch)
+      : { ...currentNote, ...patch, updated_at: new Date().toISOString() };
     setNotes((current) => replaceById(current, saved).sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
     return saved;
-  }, [resumeCache]);
+  }, [notes, resumeCache, userId]);
 
   const deleteNote = useCallback(async (id: string) => {
     resumeCache();
-    await db.deleteNote(id);
+    if (userId) await db.deleteNote(id);
     setNotes((current) => removeById(current, id));
-  }, [resumeCache]);
+  }, [resumeCache, userId]);
 
   const createInboxItem = useCallback(async (input: InboxInput) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
-    const saved = await db.createInboxItem(userId, input);
+    if (!input.title.trim()) throw new Error('Write something before saving.');
+    const saved = userId
+      ? await db.createInboxItem(userId, input)
+      : localRecord({
+        title: input.title.trim(),
+        content: input.content.trim() || null,
+        item_type: input.item_type,
+        is_archived: false,
+      });
     setInbox((current) => [saved, ...current]);
     return saved;
   }, [resumeCache, userId]);
 
   const updateInboxItem = useCallback(async (id: string, patch: InboxPatch) => {
     resumeCache();
-    const saved = await db.updateInboxItem(id, patch);
+    const currentItem = inbox.find((item) => item.id === id);
+    if (!currentItem) throw new Error('That capture was not found in your workspace.');
+    if (patch.title !== undefined && !patch.title.trim()) throw new Error('A capture needs some text.');
+    const saved = userId
+      ? await db.updateInboxItem(id, patch)
+      : {
+        ...currentItem,
+        ...patch,
+        title: patch.title?.trim() ?? currentItem.title,
+        content: patch.content?.trim() || (patch.content === undefined ? currentItem.content : null),
+        updated_at: new Date().toISOString(),
+      };
     setInbox((current) => replaceById(current, saved));
     return saved;
-  }, [resumeCache]);
+  }, [inbox, resumeCache, userId]);
 
   const deleteInboxItem = useCallback(async (id: string) => {
     resumeCache();
-    await db.deleteInboxItem(id);
+    if (userId) await db.deleteInboxItem(id);
     setInbox((current) => removeById(current, id));
-  }, [resumeCache]);
+  }, [resumeCache, userId]);
 
   const convertInboxToTask = useCallback(async (item: InboxItem) => {
     const task = await createTask({
@@ -313,11 +412,21 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
 
   const createTopic = useCallback(async (input: TopicInput) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
+    const title = validateTopicTitle(input.title);
     if (input.parent_topic_id && !topicsRef.current.some((topic) => topic.id === input.parent_topic_id)) {
       throw new Error('Choose a parent page from your own workspace.');
     }
-    const saved = await db.createTopic(userId, input);
+    const saved = userId
+      ? await db.createTopic(userId, input)
+      : localRecord({
+        title,
+        parent_topic_id: input.parent_topic_id ?? null,
+        left_off: input.left_off ?? '',
+        status: input.status ?? 'active',
+        is_pinned: false,
+        last_activity_at: new Date().toISOString(),
+        source_note_id: null,
+      });
     // Callers may add an entry to the new topic before the next render.
     topicsRef.current = [saved, ...topicsRef.current];
     setTopics((current) => [saved, ...current]);
@@ -336,11 +445,13 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
         throw new Error('A page cannot be moved inside itself or one of its own subpages.');
       }
     }
-    const saved = await db.updateTopic(id, patch);
+    const saved = userId
+      ? await db.updateTopic(id, patch)
+      : { ...current, ...topicUpdatePayload(patch) };
     topicsRef.current = topicsRef.current.map((topic) => topic.id === id ? saved : topic);
     setTopics((current) => replaceById(current, saved));
     return saved;
-  }, [resumeCache]);
+  }, [resumeCache, userId]);
 
   const deleteTopic = useCallback(async (id: string) => {
     resumeCache();
@@ -349,7 +460,7 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
     }
     const deletedEntryIds = new Set(entriesRef.current.filter((entry) => entry.topic_id === id).map((entry) => entry.id));
     const previews = new Map(entriesRef.current.filter((entry) => deletedEntryIds.has(entry.id)).map((entry) => [entry.id, entryPreview(entry)]));
-    await db.deleteTopic(id);
+    if (userId) await db.deleteTopic(id);
     topicsRef.current = removeById(topicsRef.current, id);
     setTopics((current) => removeById(current, id));
     setEntries((current) => current.filter((entry) => entry.topic_id !== id));
@@ -360,16 +471,22 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
         : link);
     entryLinksRef.current = remainingLinks;
     setEntryLinks(remainingLinks);
-  }, [resumeCache]);
+  }, [resumeCache, userId]);
 
   const createEntry = useCallback(async (input: EntryInput) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
     validateEntry(input);
     if (input.topic_id && !topicsRef.current.some((topic) => topic.id === input.topic_id)) {
       throw new Error('That topic was not found. Pick another one.');
     }
-    const saved = await db.createEntry(userId, input);
+    const saved = userId
+      ? await db.createEntry(userId, input)
+      : localRecord({
+        topic_id: input.topic_id,
+        kind: input.kind,
+        content: input.content.trim(),
+        items: cleanItems(input.items),
+      });
     setEntries((current) => [...current, saved]);
     bumpTopic(saved.topic_id, saved.updated_at);
     return saved;
@@ -383,7 +500,9 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
     validateEntry(optimistic);
     setEntries((current) => replaceById(current, optimistic));
     try {
-      const saved = await db.updateEntry(id, patch);
+      const saved = userId
+        ? await db.updateEntry(id, patch)
+        : { ...optimistic, items: patch.items ? cleanItems(patch.items) : optimistic.items, updated_at: new Date().toISOString() };
       setEntries((current) => replaceById(current, saved));
       bumpTopic(saved.topic_id, saved.updated_at);
       return saved;
@@ -391,7 +510,7 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
       setEntries((current) => replaceById(current, previous));
       throw error;
     }
-  }, [bumpTopic, resumeCache]);
+  }, [bumpTopic, resumeCache, userId]);
 
   const deleteEntry = useCallback(async (id: string) => {
     resumeCache();
@@ -409,17 +528,16 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
     entryLinksRef.current = nextLinks;
     setEntryLinks(nextLinks);
     try {
-      await db.deleteEntry(id);
+      if (userId) await db.deleteEntry(id);
     } catch (error) {
       setEntries(previous);
       setEntryLinks(previousLinks);
       throw error;
     }
-  }, [resumeCache]);
+  }, [resumeCache, userId]);
 
   const createEntryLink = useCallback(async (sourceEntryId: string, targetEntryId: string) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
     const entries = entriesRef.current;
     const source = entries.find((entry) => entry.id === sourceEntryId);
     const target = entries.find((entry) => entry.id === targetEntryId);
@@ -433,7 +551,9 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
       target_entry_id: targetEntryId,
       target_preview: entryPreview(target),
     };
-    const saved = await db.createEntryLink(userId, input);
+    const saved = userId
+      ? await db.createEntryLink(userId, input)
+      : localRecord(input);
     entryLinksRef.current = [...entryLinksRef.current, saved];
     setEntryLinks(entryLinksRef.current);
     return saved;
@@ -446,13 +566,13 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
     entryLinksRef.current = next;
     setEntryLinks(next);
     try {
-      await db.deleteEntryLink(id);
+      if (userId) await db.deleteEntryLink(id);
     } catch (error) {
       entryLinksRef.current = previous;
       setEntryLinks(previous);
       throw error;
     }
-  }, [resumeCache]);
+  }, [resumeCache, userId]);
 
   const moveEntry = useCallback(async (id: string, topicId: string | null) => {
     return updateEntry(id, { topic_id: topicId });
@@ -518,23 +638,46 @@ export function useWorkspace(userId: string | null, email: string | undefined, w
 
   const saveDailyLog = useCallback(async (entryDate: string, content: string) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
-    const saved = await db.saveDailyLog(userId, entryDate, content);
+    const saved = userId
+      ? await db.saveDailyLog(userId, entryDate, content)
+      : (() => {
+        const existing = logs.find((log) => log.entry_date === entryDate);
+        const now = new Date().toISOString();
+        return existing
+          ? { ...existing, content, updated_at: now }
+          : { ...localRecord({ entry_date: entryDate, content }) };
+      })();
     setLogs((current) => upsertLog(current, saved));
-  }, [resumeCache, userId]);
+  }, [logs, resumeCache, userId]);
 
   const saveReview = useCallback(async (draft: ReviewDraft) => {
     resumeCache();
-    if (!userId) throw new Error('Sign in before saving.');
-    const saved = await db.saveReview(userId, draft);
+    const saved = userId
+      ? await db.saveReview(userId, draft)
+      : (() => {
+        const existing = reviews.find((entry) => entry.review_type === draft.review_type && entry.period_start === draft.period_start && entry.period_end === draft.period_end);
+        const values = {
+          review_type: draft.review_type,
+          period_start: draft.period_start,
+          period_end: draft.period_end,
+          went_well: draft.went_well.trim() || null,
+          lessons_learned: draft.lessons_learned.trim() || null,
+          improvements: draft.improvements.trim() || null,
+          next_focus: draft.next_focus.trim() || null,
+        };
+        return existing
+          ? { ...existing, ...values, updated_at: new Date().toISOString() }
+          : localRecord(values);
+      })();
     setReviews((current) => upsertReview(current, saved));
-  }, [resumeCache, userId]);
+  }, [resumeCache, reviews, userId]);
 
   const exportSnapshot = useCallback(async () => {
+    if (!userId) return snapshot();
     const data = await db.fetchWorkspace();
     applyData(data);
     return data;
-  }, [applyData]);
+  }, [applyData, snapshot, userId]);
 
   return {
     profile,

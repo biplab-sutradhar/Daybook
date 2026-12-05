@@ -1,6 +1,7 @@
 import type { WorkspaceData } from './db';
 
 export const CACHE_PREFIX = 'myspace-cache:';
+export const LOCAL_WORKSPACE_KEY = 'myspace-local-workspace';
 
 export interface CachedWorkspace {
   expiresAt: string;
@@ -71,4 +72,31 @@ export function writeCache(userId: string, data: WorkspaceData, expiresAt: strin
 
 export function clearUserCache(userId: string) {
   storage()?.removeItem(cacheKey(userId));
+}
+
+export function readLocalWorkspace(): WorkspaceData | null {
+  const raw = storage()?.getItem(LOCAL_WORKSPACE_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as WorkspaceData;
+    if (!parsed || !Array.isArray(parsed.tasks) || !Array.isArray(parsed.topics)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLocalWorkspace(data: WorkspaceData) {
+  const store = storage();
+  if (!store) return false;
+  try {
+    store.setItem(LOCAL_WORKSPACE_KEY, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearLocalWorkspace() {
+  storage()?.removeItem(LOCAL_WORKSPACE_KEY);
 }

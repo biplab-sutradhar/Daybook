@@ -27,9 +27,13 @@ export function SetupScreen() {
 export function LoginScreen({
   onSignIn,
   onSignUp,
+  onExploreGuest,
+  onShowFeatures,
 }: {
   onSignIn: (email: string, password: string) => Promise<void>;
   onSignUp: (email: string, password: string) => Promise<boolean | void>;
+  onExploreGuest: () => void;
+  onShowFeatures: () => void;
 }) {
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in');
   const [email, setEmail] = useState('');
@@ -234,6 +238,24 @@ export function LoginScreen({
                     {!busy && <ArrowRight size={16} />}
                   </Button>
                 </form>
+                <div className="mt-5 text-center">
+                  <button
+                    type="button"
+                    onClick={onShowFeatures}
+                    className="text-sm font-medium text-stone-600 underline decoration-stone-300 underline-offset-4 transition hover:text-stone-900 dark:text-stone-300 dark:decoration-stone-600 dark:hover:text-white"
+                  >
+                    See all features
+                  </button>
+                  <span className="mx-2 text-stone-400">·</span>
+                  <button
+                    type="button"
+                    onClick={onExploreGuest}
+                    className="text-sm font-medium text-stone-600 underline decoration-stone-300 underline-offset-4 transition hover:text-stone-900 dark:text-stone-300 dark:decoration-stone-600 dark:hover:text-white"
+                  >
+                    Explore without an account
+                  </button>
+                  <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">Guest changes stay in this browser.</p>
+                </div>
             </>
           </div>
         </section>
@@ -250,13 +272,25 @@ export function AuthLoadingScreen() {
   );
 }
 
-export function AuthErrorScreen({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function AuthErrorScreen({
+  message,
+  onRetry,
+  onExploreGuest,
+  onShowFeatures,
+}: {
+  message: string;
+  onRetry: () => void;
+  onExploreGuest: () => void;
+  onShowFeatures: () => void;
+}) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-stone-100 px-4 dark:bg-stone-950">
       <div className="surface w-full max-w-lg p-6 text-stone-900 dark:text-stone-100">
         <h1 className="text-xl font-semibold">Could not check your sign-in</h1>
         <p className="mt-2 text-sm text-stone-600 dark:text-stone-300">{message}</p>
         <Button className="mt-4" variant="primary" onClick={onRetry}>Try again</Button>
+        <Button className="mt-4 ml-2" onClick={onExploreGuest}>Explore as guest</Button>
+        <Button className="mt-4 ml-2" onClick={onShowFeatures}>See all features</Button>
       </div>
     </div>
   );

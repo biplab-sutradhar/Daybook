@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { Session } from '@supabase/supabase-js';
 
-import { AuthErrorScreen, AuthLoadingScreen, LoginScreen, SetupScreen } from './components/AuthScreen';
+import { AuthErrorScreen, AuthLoadingScreen, LoginScreen } from './components/AuthScreen';
 import type { CaptureMode } from './components/QuickCaptureDialog';
 import { QuickCaptureDialog } from './components/QuickCaptureDialog';
 import { Shell } from './components/Shell';
@@ -28,6 +28,7 @@ import { TasksPage } from './pages/TasksPage';
 import { TodayPage } from './pages/TodayPage';
 import { TopicDetailPage } from './pages/TopicDetailPage';
 import { TopicsPage } from './pages/TopicsPage';
+import { PublicFeaturesPage } from './pages/PublicFeaturesPage';
 
 const VIEWS: AppView[] = ['tasks', 'notes', 'activity', 'today', 'inbox', 'daily-log', 'goals', 'reviews', 'old-notes', 'settings'];
 const NOTE_VIEWS: AppView[] = ['notes', 'topic', 'activity', 'old-notes'];
@@ -76,21 +77,27 @@ function accountName(session: Session) {
   return session.user.email?.split('@')[0] ?? '';
 }
 
+function isPublicFeaturesRoute() {
+  return typeof window !== 'undefined' && window.location.hash.replace(/^#\/?/, '') === 'features';
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authRetry, setAuthRetry] = useState(0);
+  const [guestMode, setGuestMode] = useState(false);
+  const [featuresOpen, setFeaturesOpen] = useState(isPublicFeaturesRoute);
 
   useEffect(() => {
     purgeExpiredCaches();
   }, []);
 
   useEffect(() => {
-    if (!hasSupabaseConfig || session) return undefined;
+    if (!hasSupabaseConfig || !authReady || session || guestMode) return undefined;
     void purgeExpiredAccounts();
     return undefined;
-  }, [session, authRetry]);
+  }, [authReady, guestMode, session, authRetry]);
 
   useEffect(() => {
     if (!hasSupabaseConfig) return undefined;
@@ -121,17 +128,73 @@ export default function App() {
     };
   }, [authRetry]);
 
-  if (!hasSupabaseConfig) return <SetupScreen />;
+  useEffect(() => {
+    function onHashChange() {
+      setFeaturesOpen(isPublicFeaturesRoute());
+    }
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const openPublicFeatures = useCallback(() => {
+    window.location.hash = '/features';
+    setFeaturesOpen(true);
+  }, []);
+  const returnFromFeatures = useCallback(() => {
+    setFeaturesOpen(false);
+    if (authError) {
+      setAuthError(null);
+      setAuthReady(true);
+    }
+    window.location.hash = session || guestMode || !hasSupabaseConfig ? '/tasks' : '';
+  }, [authError, guestMode, session]);
+  const exploreFromFeatures = useCallback(() => {
+    setFeaturesOpen(false);
+    if (!session && hasSupabaseConfig) {
+      setAuthError(null);
+      setAuthReady(true);
+      setGuestMode(true);
+    }
+    window.location.hash = '/tasks';
+  }, [session]);
+  const signInFromFeatures = useCallback(() => {
+    setFeaturesOpen(false);
+    setGuestMode(false);
+    setAuthError(null);
+    setAuthReady(true);
+    window.location.hash = '';
+  }, []);
+
+  if (featuresOpen) {
+    return (
+      <PublicFeaturesPage
+        onExplore={exploreFromFeatures}
+        onBack={returnFromFeatures}
+        onSignIn={!session && hasSupabaseConfig ? signInFromFeatures : undefined}
+        backLabel={session || guestMode || !hasSupabaseConfig ? 'Back to workspace' : 'Back to sign in'}
+      />
+    );
+  }
+  if (!hasSupabaseConfig) return <WorkspaceApp session={null} isGuest onShowFeatures={openPublicFeatures} />;
   if (authError) {
     return <AuthErrorScreen message={authError} onRetry={() => {
       setAuthError(null);
       setAuthReady(false);
       setAuthRetry((current) => current + 1);
-    }} />;
+    }} onExploreGuest={() => {
+      setAuthError(null);
+      setAuthReady(true);
+      setGuestMode(true);
+    }} onShowFeatures={openPublicFeatures} />;
   }
   if (!authReady) return <AuthLoadingScreen />;
   if (!session) {
+    if (guestMode) {
+      return <WorkspaceApp session={null} isGuest onExitGuest={() => setGuestMode(false)} onShowFeatures={openPublicFeatures} />;
+    }
     return <LoginScreen
+      onExploreGuest={() => setGuestMode(true)}
+      onShowFeatures={openPublicFeatures}
       onSignIn={async (email, password) => {
         const { error } = await requireSupabaseClient().auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -150,14 +213,26 @@ export default function App() {
     />;
   }
 
-  return <WorkspaceApp session={session} onSignOut={async () => {
+  return <WorkspaceApp session={session} isGuest={false} onSignOut={async () => {
     const { error } = await requireSupabaseClient().auth.signOut();
     if (error) throw error;
-  }} />;
+  }} onShowFeatures={openPublicFeatures} />;
 }
 
-function WorkspaceApp({ session, onSignOut }: { session: Session; onSignOut: () => Promise<void> }) {
-  const workspace = useWorkspace(session.user.id, session.user.email, accountName(session), session.user.created_at);
+function WorkspaceApp({
+  session,
+  isGuest,
+  onSignOut,
+  onExitGuest,
+  onShowFeatures,
+}: {
+  session: Session | null;
+  isGuest: boolean;
+  onSignOut?: () => Promise<void>;
+  onExitGuest?: () => void;
+  onShowFeatures?: () => void;
+}) {
+  const workspace = useWorkspace(session?.user.id ?? null, session?.user.email, session ? accountName(session) : 'Guest workspace', session?.user.created_at);
   const [route, setRoute] = useState<Route>(routeFromHash);
   const [logDate, setLogDate] = useState(toLocalDateKey());
   const [captureOpen, setCaptureOpen] = useState(false);
@@ -222,7 +297,7 @@ function WorkspaceApp({ session, onSignOut }: { session: Session; onSignOut: () 
   }, [notice]);
 
   useEffect(() => {
-    if (!hasSupabaseConfig || !ready || captureOpen) return undefined;
+    if (!ready || captureOpen) return undefined;
 
     function onKey(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -261,6 +336,15 @@ function WorkspaceApp({ session, onSignOut }: { session: Session; onSignOut: () 
       onToggleCollapsed={() => setCollapsed((current) => !current)}
       onCapture={() => openCapture()}
     >
+      {isGuest && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+          <p><strong>Guest mode.</strong> Changes are saved only in this browser, not to the database.</p>
+          <div className="flex flex-wrap gap-2">
+            {onShowFeatures && <Button variant="ghost" onClick={onShowFeatures}>See all features</Button>}
+            {onExitGuest && <Button onClick={onExitGuest}>Sign in for cloud storage</Button>}
+          </div>
+        </div>
+      )}
       {workspace.loading ? <Skeleton /> : workspace.loadError ? (
         <div className="surface max-w-xl p-5">
           <h2 className="text-xl font-semibold">Could not load your data</h2>
@@ -294,6 +378,8 @@ function WorkspaceApp({ session, onSignOut }: { session: Session; onSignOut: () 
               theme={theme}
               onToggleTheme={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
               onSignOut={onSignOut}
+              isGuest={isGuest}
+              onSignIn={onExitGuest}
               onClearDevice={() => {
                 workspace.clearDeviceCache();
                 notify('Deleted the copy saved in this browser.');

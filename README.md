@@ -13,7 +13,9 @@ This repository is the app’s source code; it is not an invitation to use my pe
 - **Goals:** Track personal goals alongside everyday work.
 - **Today, activity, and reviews:** Get a view of current priorities and recent activity, and write daily or weekly reflections.
 - **Classic notes:** Keep standalone notes as well as topic-based notes.
-- **Autosave and local cache:** Changes save to Supabase, with a browser copy to help the workspace reopen quickly.
+- **Autosave and local cache:** Signed-in changes save to Supabase, with a browser copy to help the workspace reopen quickly.
+- **Guest mode:** Explore and try adding data without an account. Guest changes stay in this browser and are not sent to Supabase; sign in to use cloud storage.
+- **Public feature page:** Anyone can review the workspace features before signing in or starting a guest session.
 - **Export and shortcuts:** Download workspace data and use keyboard shortcuts for quick capture and common actions.
 - **Light and dark themes**, with layouts for desktop and mobile.
 
@@ -30,7 +32,7 @@ This repository is the app’s source code; it is not an invitation to use my pe
 
 - Node.js 22.22.2+, 24.15.0+, or 26.0.0+
 - npm 10+ or pnpm
-- Your own Supabase project
+- Your own Supabase project for accounts and cloud storage. Guest mode works without Supabase.
 
 ### Install and configure
 
