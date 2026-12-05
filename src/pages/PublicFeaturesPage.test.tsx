@@ -16,6 +16,7 @@ describe('PublicFeaturesPage', () => {
     expect(screen.getByText('A daily log')).toBeTruthy();
     expect(screen.getByText('Data exports')).toBeTruthy();
     expect(screen.getByText('Try it without an account')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Biplab' }).getAttribute('href')).toBe('https://biplab-portfolio.vercel.app/');
 
     fireEvent.click(screen.getByRole('button', { name: 'Explore the workspace' }));
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to save online' }));

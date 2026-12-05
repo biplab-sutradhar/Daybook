@@ -76,4 +76,10 @@ describe('LoginScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'See all features' }));
     expect(onShowFeatures).toHaveBeenCalledOnce();
   });
+
+  it('credits Biplab once with a link on the sign-in page', () => {
+    render(<LoginScreen onSignIn={async () => undefined} onSignUp={async () => undefined} onExploreGuest={() => undefined} onShowFeatures={() => undefined} />);
+
+    expect(screen.getByRole('link', { name: 'Biplab' }).getAttribute('href')).toBe('https://biplab-portfolio.vercel.app/');
+  });
 });

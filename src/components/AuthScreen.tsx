@@ -256,6 +256,17 @@ export function LoginScreen({
                   </button>
                   <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">Guest changes stay in this browser.</p>
                 </div>
+                <p className="mt-6 text-center text-xs text-stone-500 dark:text-stone-400">
+                  Built by{' '}
+                  <a
+                    href="https://biplab-portfolio.vercel.app/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium underline underline-offset-2 hover:text-stone-900 dark:hover:text-stone-200"
+                  >
+                    Biplab
+                  </a>
+                </p>
             </>
           </div>
         </section>
